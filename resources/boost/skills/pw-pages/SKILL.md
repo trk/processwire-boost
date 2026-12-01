@@ -86,10 +86,11 @@ $article = $pages->add('article', '/articles/', 'my-new-article', [
 	'title' => 'My New Article',
 ]);
 
-// Option C: Explicit Page instance when setting multiple fields or statuses before first save
-$article = new Page();
-$article->template = $templates->get('article');
-$article->parent = $pages->get('/articles/');
+// Option C: Wired Page instance when setting multiple fields or statuses before first save
+$article = $pages->newPage([
+	'template' => 'article',
+	'parent' => '/articles/',
+]);
 $article->name = $sanitizer->pageName('My New Article');
 $article->title = 'My New Article';
 $article->addStatus(Page::statusHidden);

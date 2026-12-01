@@ -60,7 +60,7 @@ php vendor/bin/wire make:migration install_logger_module --type=install-module -
 Each migration file returns an anonymous class implementing `up(): void` and `down(): void`.
 
 > [!IMPORTANT]
-> Because migration files return an **anonymous class** (`return new class { ... };`) that does **not** extend `ProcessWire\Wire`, `$this->wire()` is **not** available inside migrations. Always use `wire()->fields`, `wire()->templates`, `wire()->pages`, `wire()->modules`, or `wire('fields')`.
+> Because migration files return an **anonymous class** (`return new class { ... };`) that does **not** extend `ProcessWire\Wire`, `$this->wire()` is **not** available inside migrations. Always use `wire()->fields`, `wire()->templates`, `wire()->pages`, or `wire()->modules` (property access, not string-keyed `wire('...')`).
 
 ```php
 <?php
@@ -77,7 +77,7 @@ return new class {
 
 		$field = $fields->get('subtitle');
 		if (!$field) {
-			$field = new Field();
+			$field = wire(new Field());
 			$field->type = $modules->get('FieldtypeText');
 			$field->name = 'subtitle';
 		}

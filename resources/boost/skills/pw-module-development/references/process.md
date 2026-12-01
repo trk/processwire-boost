@@ -121,13 +121,13 @@ class ProcessReportManager extends Process
 		$form->add($submit);
 
 		$input = $this->wire()->input;
-		if ($input->post('submit_save')) {
+		if ($input->is('post') && $input->post('submit_save')) {
 			// InputfieldForm::processInput() automatically validates $session->CSRF
 			$form->processInput($input->post);
 			if (!$form->getErrors()) {
 				$name = $this->wire()->sanitizer->text((string) $field->val());
 				$this->wire()->session->message(sprintf($this->_('Created report: %s'), $name));
-				$this->wire()->session->redirect('../');
+				$this->wire()->session->location('../');
 			}
 		}
 
@@ -140,3 +140,4 @@ class ProcessReportManager extends Process
 - ❌ **Do not** manually create admin pages inside `init()`; declare `'page' => [...]` in `getModuleInfo()` so ProcessWire handles install/uninstall cleanly.
 - ❌ **Do not** omit `'permission'` in `getModuleInfo()`, and validate `$this->wire()->session->CSRF->validate()` explicitly on custom non-`InputfieldForm` POST/DELETE endpoints.
 - ❌ **Do not** hardcode `/processwire/` URLs — use relative admin URLs (`./`, `../`) or `$this->wire()->config->urls->admin`.
+- ❌ **Do not** call `$table->setEncodeEntities(false)` on `MarkupAdminDataTable` without escaping every dynamic cell via `$this->wire()->sanitizer->entities()`.

@@ -113,9 +113,10 @@ class InputfieldCustom extends Inputfield
 
 	public function ___render(): string
 	{
-		$id = htmlspecialchars((string) $this->attr('id'), ENT_QUOTES, 'UTF-8');
-		$name = htmlspecialchars((string) $this->attr('name'), ENT_QUOTES, 'UTF-8');
-		$value = htmlspecialchars((string) $this->attr('value'), ENT_QUOTES, 'UTF-8');
+		$sanitizer = $this->wire()->sanitizer;
+		$id = $sanitizer->entities((string) $this->attr('id'));
+		$name = $sanitizer->entities((string) $this->attr('name'));
+		$value = $sanitizer->entities((string) $this->attr('value'));
 
 		$out = "<div class='uk-inline uk-width-1-1'>";
 		$out .= "<span class='uk-form-icon' uk-icon='icon: tag'></span>";
@@ -174,4 +175,4 @@ class CustomField extends Field
 ## Anti-Patterns to Avoid
 - ❌ **Do not** omit `sanitizeValue()` — it runs automatically on `$page->my_field = $val` and protects runtime state before `save()`.
 - ❌ **Do not** prefix `getDatabaseSchema()` with `___` — `Fieldtype::getDatabaseSchema(Field $field)` is not hookable in core.
-- ❌ **Do not** write unescaped `$id`, `$name`, or `$value` attributes in `___render()` — always pass strings through `htmlspecialchars(..., ENT_QUOTES, 'UTF-8')`.
+- ❌ **Do not** write unescaped `$id`, `$name`, or `$value` attributes in `___render()` — always escape strings via `$this->wire()->sanitizer->entities()`.

@@ -59,7 +59,7 @@ final class ExampleActionCommand extends Command
 		}
 
 		// Run target resolution and system-entity pre-validation BEFORE --dry-run / confirmation
-		$field = \ProcessWire\wire('fields')->get($name);
+		$field = \ProcessWire\wire()->fields->get($name);
 		if (!$field) {
 			return $this->failCommand($output, $asJson, 'NOT_FOUND', "Field '{$name}' does not exist.");
 		}
@@ -139,22 +139,25 @@ Third-party Composer packages can expose commands automatically via `composer.js
 
 ## Part 2: Context-Safe ProcessWire API Variable Access
 
-ProcessWire supports multi-instance execution and distinct runtime scopes. Always use the canonical access pattern for the current scope:
+ProcessWire supports multi-instance execution and distinct runtime scopes. Always use the canonical access pattern for the current scope (see `pw-module-development/references/core-runtime-and-scoping.md` for full boot guarantees and native tool recipes):
 
 | Execution Scope | Canonical Access Pattern | Reason |
 |---|---|---|
-| `Wire`-derived class (`Module`, `Process`, `Fieldtype`, `Inputfield`, custom `Page` class) | `$this->wire()->pages` | Bound to the exact `ProcessWire` instance; provides IDE type inference and avoids slow `__get()` magic lookups on `$this->pages`. |
+| `Wire`-derived class (`Module`, `Process`, `Fieldtype`, `Inputfield`, custom `Page` class) | `$this->wire()->pages` | Bound to the exact `ProcessWire` instance; typed `@property` return (never `$this->pages` or `$this->wire('pages')`). |
+| Child `Wire`-derived object instantiated by a module | `$this->wire(new ChildService())` | Attaches `$_wire` and runs `wired()`; bare `new ChildService()` breaks multi-instance safety. |
+| Non-`Wire` POPO in custom namespace (`Vendor\<Module>`) | Constructor-inject `private readonly ProcessWire $wire` | Multi-instance safe, PHPStan Level 8 clean; import `use function ProcessWire\__;` if translating. |
 | Method or loop inside a `Wire`-derived class | `$pages = $this->wire()->pages;` (cached at top of method) | Avoids repeated method calls on every loop iteration. |
 | Hook callback (`HookEvent $event`) | `$event->wire()->pages` | Bound to the `ProcessWire` instance that fired the event. |
-| Template file (`site/templates/*.php`) | `$page`, `$pages` (or `page()`, `pages()` if `$config->useFunctionsAPI === true`) | Directly injected into template scope; add `/** @var Page $page */` (or custom page class) at the top of the file. |
-| Standalone function, CLI command, or anonymous migration class | `\ProcessWire\wire()->pages` or `wire('pages')` | Anonymous migration classes (`return new class { ... }`) do not extend `Wire`, so `$this->wire()` does not exist on them. |
+| Template file (`site/templates/*.php`) | `$page`, `$pages` (or `page()`, `pages()` if `$config->useFunctionsAPI === true`) | Directly injected into template scope; Functions API is reserved for templates, never modules. |
+| Standalone function, CLI command, or anonymous migration class | `\ProcessWire\wire()->pages` | Property access returns typed `Pages`; never use `wire('pages')` string lookups which return `mixed`. |
 
 ### Critical Scoping Rules
 
-1. **Never overwrite API variable names:** Never name local variables `$pages`, `$page`, `$user`, `$users`, `$input`, `$files`, `$config`, `$session`, `$sanitizer`, `$log`, `$cache`, `$database`, `$fields`, `$templates`, or `$modules` in template or global scope.
-2. **Database property access:** Always access `$this->wire()->database` as a property, never `$this->wire()->database()` as a method call.
-3. **Wired `NullPage` creation:** Always call `$this->wire()->pages->newNullPage()` rather than `new NullPage()`.
-4. **Registering custom API variables:** Inject shared services onto the `ProcessWire` instance in `site/init.php` or a module's `init()` via `$this->wire()->wire('myService', $serviceInstance)`.
+1. **Booted core APIs are non-null:** Once `statusInit` starts, core API vars (`modules`, `pages`, `fields`, `templates`, `users`, `user`, `roles`, `permissions`, `sanitizer`, `database`, `cache`, `log`, `files`, `session`, `input`, `config`, `classLoader`, `hooks`, `datetime`, `mail`, `notices`, `urls`) are guaranteed non-null — never wrap them in `if ($session instanceof Session)` or `$this->wire()?->` guards. Reserve null checks for optional/lifecycle vars (`$languages`, `$adminTheme`, `$pagesVersions`, `$profiler`, `$page` before `statusReady`, custom Fuel vars).
+2. **Never overwrite API variable names:** Never name local variables `$pages`, `$page`, `$user`, `$users`, `$input`, `$files`, `$config`, `$session`, `$sanitizer`, `$log`, `$cache`, `$database`, `$fields`, `$templates`, or `$modules` in template or global scope.
+3. **Database property access:** Always access `$this->wire()->database` as a property, never `$this->wire()->database()` as a method call.
+4. **Wired `NullPage` creation:** Always call `$this->wire()->pages->newNullPage()` rather than `new NullPage()`.
+5. **Registering custom API variables:** Inject shared services onto the `ProcessWire` instance in `site/init.php` or a module's `init()` via `$this->wire()->wire('myService', $serviceInstance)`.
 
 ## Anti-Patterns & Loophole Closing
 

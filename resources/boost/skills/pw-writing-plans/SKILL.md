@@ -82,7 +82,7 @@ return new class {
 
 		$field = $fields->get('summary');
 		if (!$field) {
-			$field = new Field();
+			$field = wire(new Field());
 			$field->type = wire()->modules->get('FieldtypeTextarea');
 			$field->name = 'summary';
 		}
