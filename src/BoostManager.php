@@ -29,7 +29,7 @@ use Totoglu\Console\Boost\Schema\FieldSchemaExtender;
 
 final class BoostManager
 {
-	public const VERSION = '0.4.0';
+	public const VERSION = '0.4.1';
 
 	private string $targetDir;
 
