@@ -111,7 +111,7 @@ ProcessWire's `$input->post` only populates form-encoded payloads. For `applicat
 if ($input->is('POST')) {
 	$wire->addHook('/api/v1/webhooks/orders/?', function(HookEvent $event): array {
 		$sanitizer = $event->wire()->sanitizer;
-		$raw = (string) file_get_contents('php://input');
+		$raw = (string) file_get_contents('php://input', false, null, 0, 65537);
 
 		if ($raw === '' || strlen($raw) > 65536) {
 			http_response_code(413);

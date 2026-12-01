@@ -32,22 +32,22 @@ declare(strict_types=1);
 namespace ProcessWire;
 
 $downFile = $config->paths->site . 'down.json';
-$reqPath = (string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
+$reqPath = $input->url();
 if (!$config->cli && is_file($downFile) && !is_link($downFile) && !str_starts_with($reqPath, $config->urls->admin)) {
 	/** @var array{redirect?: ?string, retry?: ?int, secret?: ?string, status?: int, time?: int}|null $down */
-	$down = json_decode((string) file_get_contents($downFile), true);
+	$down = json_decode((string) $files->fileGetContents($downFile), true);
 	if (is_array($down)) {
 		$secret = (string) ($down['secret'] ?? '');
 		$querySecret = $input->get->text('secret');
-		$providedSecret = $querySecret !== '' ? $querySecret : (string) $session->get('maintenance_secret');
+		$providedSecret = $querySecret !== '' ? $querySecret : (string) $session->getFor('maintenance', 'secret');
 
 		if ($secret !== '' && hash_equals($secret, $providedSecret)) {
-			$session->set('maintenance_secret', $secret);
+			$session->setFor('maintenance', 'secret', $secret);
 		} else {
 			$redirect = (string) ($down['redirect'] ?? '');
 			$redirectPath = (string) (parse_url($redirect, PHP_URL_PATH) ?: '');
-			if ($redirect !== '' && $reqPath !== $redirectPath) {
-				$session->redirect($redirect, false);
+			if ($redirect !== '' && str_starts_with($redirect, '/') && !str_starts_with($redirect, '//') && $reqPath !== $redirectPath) {
+				$session->location($redirect);
 			}
 			if (!empty($down['retry'])) {
 				header('Retry-After: ' . (int) $down['retry']);
