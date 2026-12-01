@@ -89,6 +89,7 @@ final class SkillsIntegrityTest extends TestCase
 		$this->assertStringContainsString('findMany', $content);
 		$this->assertStringContainsString('classLoader->addNamespace', $content);
 		$this->assertStringContainsString('ReflectionClass', $content);
+		$this->assertStringContainsString('references/core-runtime-and-scoping.md', $content);
 		$this->assertStringContainsString('references/fieldtype-inputfield.md', $content);
 		$this->assertStringContainsString('references/process.md', $content);
 		$this->assertStringContainsString('references/textformatter.md', $content);
@@ -351,5 +352,235 @@ final class SkillsIntegrityTest extends TestCase
 				}
 			}
 		}
+	}
+
+	public function test_all_php_code_blocks_in_core_skills_and_references_are_valid_php_syntax(): void
+	{
+		$markdownFiles = [];
+		foreach (scandir($this->skillsDir) ?: [] as $skill) {
+			if ($skill === '.' || $skill === '..' || !is_dir($this->skillsDir . '/' . $skill)) {
+				continue;
+			}
+			$markdownFiles[] = $this->skillsDir . '/' . $skill . '/SKILL.md';
+			$refsDir = $this->skillsDir . '/' . $skill . '/references';
+			if (is_dir($refsDir)) {
+				foreach (scandir($refsDir) ?: [] as $refName) {
+					if (str_ends_with($refName, '.md')) {
+						$markdownFiles[] = $refsDir . '/' . $refName;
+					}
+				}
+			}
+		}
+
+		$checkedBlocks = 0;
+		foreach ($markdownFiles as $file) {
+			$content = (string) file_get_contents($file);
+			if (!preg_match_all('/```php\r?\n(.*?)\r?\n```/s', $content, $matches)) {
+				continue;
+			}
+
+			foreach ($matches[1] as $blockIdx => $phpBlock) {
+				// Skip intentionally illustrative pseudo-syntax blocks using inline ellipsis
+				if (preg_match('/(?:\(\.\.\.\)|=> \.\.\.|\[ \.\.\. \]|\.\.\.,)/', $phpBlock) === 1) {
+					continue;
+				}
+
+				$source = ltrim($phpBlock);
+				if (!str_starts_with($source, '<?php')) {
+					if (preg_match('/^(?:(?:public|protected|private|final|abstract|static)\s+)*(?:function|const)\b/m', $source) === 1
+						&& preg_match('/^(?:(?:final|abstract|readonly)\s+)*class\b/m', $source) !== 1
+					) {
+						$source = "<?php\nclass _BoostSkillSnippet extends \\stdClass {\n" . $phpBlock . "\n}\n";
+					} else {
+						$source = "<?php\n" . $phpBlock . "\n";
+					}
+				}
+
+				$descriptors = [
+					0 => ['pipe', 'r'],
+					1 => ['pipe', 'w'],
+					2 => ['pipe', 'w'],
+				];
+				$proc = proc_open([PHP_BINARY, '-l'], $descriptors, $pipes);
+				$this->assertIsResource($proc, "Failed to invoke php -l for {$file}");
+				fwrite($pipes[0], $source);
+				fclose($pipes[0]);
+				$stdout = (string) stream_get_contents($pipes[1]);
+				$stderr = (string) stream_get_contents($pipes[2]);
+				fclose($pipes[1]);
+				fclose($pipes[2]);
+				$exitCode = proc_close($proc);
+
+				$this->assertSame(
+					0,
+					$exitCode,
+					sprintf("PHP syntax error in %s block #%d:\n%s%s", basename(dirname($file)) . '/' . basename($file), $blockIdx + 1, $stdout, $stderr)
+				);
+				$checkedBlocks++;
+			}
+		}
+
+		$this->assertGreaterThan(20, $checkedBlocks, 'Expected to syntax-check at least 20 PHP code blocks across core skills.');
+	}
+
+	public function test_all_skill_descriptions_within_length_budget_and_guidelines_within_line_budget(): void
+	{
+		foreach (scandir($this->skillsDir) ?: [] as $skill) {
+			if ($skill === '.' || $skill === '..' || !is_dir($this->skillsDir . '/' . $skill)) {
+				continue;
+			}
+			$content = (string) file_get_contents($this->skillsDir . '/' . $skill . '/SKILL.md');
+			$description = \Totoglu\Console\Boost\Install\SkillWriter::extractFrontmatterDescription($content);
+			$this->assertNotSame('', $description, "Empty description in {$skill}/SKILL.md");
+			$this->assertLessThanOrEqual(
+				500,
+				strlen($description),
+				sprintf('Description in %s/SKILL.md is %d bytes (max 500).', $skill, strlen($description))
+			);
+		}
+
+		$guidelinesDir = dirname(__DIR__, 2) . '/resources/boost/guidelines';
+		foreach (scandir($guidelinesDir) ?: [] as $gFile) {
+			if (!str_ends_with($gFile, '.md')) {
+				continue;
+			}
+			$content = (string) file_get_contents($guidelinesDir . '/' . $gFile);
+			$nonEmptyLines = count(array_filter(
+				preg_split('/\R/', $content) ?: [],
+				static fn(string $line): bool => trim($line) !== ''
+			));
+			$this->assertLessThanOrEqual(
+				30,
+				$nonEmptyLines,
+				sprintf('Always-on guideline %s has %d non-empty lines (max 30).', $gFile, $nonEmptyLines)
+			);
+		}
+	}
+
+	public function test_all_referenced_skill_reference_files_exist(): void
+	{
+		foreach (scandir($this->skillsDir) ?: [] as $skill) {
+			if ($skill === '.' || $skill === '..' || !is_dir($this->skillsDir . '/' . $skill)) {
+				continue;
+			}
+			$skillDir = $this->skillsDir . '/' . $skill;
+			$content = (string) file_get_contents($skillDir . '/SKILL.md');
+			if (preg_match_all('/(?:([a-z0-9_-]+)\/)?references\/([a-z0-9_-]+\.md)\b/i', $content, $matches, PREG_SET_ORDER)) {
+				foreach ($matches as $match) {
+					$targetSkill = $match[1] !== '' ? $match[1] : $skill;
+					$refFile = $match[2];
+					if ($targetSkill === $skill && str_contains($content, "pw-module-development/references/{$refFile}") && !is_file($skillDir . '/references/' . $refFile)) {
+						continue;
+					}
+					$this->assertFileExists(
+						$this->skillsDir . '/' . $targetSkill . '/references/' . $refFile,
+						"Missing referenced file {$targetSkill}/references/{$refFile} referenced in {$skill}/SKILL.md"
+					);
+				}
+			}
+		}
+	}
+
+	public function test_core_runtime_and_scoping_contracts_are_enforced_without_contradictions(): void
+	{
+		$modDev = (string) file_get_contents($this->skillsDir . '/pw-module-development/SKILL.md');
+		$this->assertStringContainsString('references/core-runtime-and-scoping.md', $modDev);
+		$this->assertStringContainsString('wire/core/WireClassLoader/boot.php', $modDev);
+		$this->assertStringContainsString('$this->wire(new ChildService())', $modDev);
+		$this->assertStringContainsString('use function ProcessWire\\__', $modDev);
+		$this->assertStringContainsString('$session->CSRF', $modDev);
+		$this->assertStringContainsString('$input->cookie->set', $modDev);
+		$this->assertStringContainsString('WireUpload', $modDev);
+		$this->assertStringContainsString('WireHttp', $modDev);
+		$this->assertStringContainsString('$files->', $modDev);
+		$this->assertStringNotContainsString('htmlspecialchars(..., ENT_QUOTES', $modDev);
+
+		$coreRef = (string) file_get_contents($this->skillsDir . '/pw-module-development/references/core-runtime-and-scoping.md');
+		$this->assertStringContainsString('statusInit', $coreRef);
+		$this->assertStringContainsString('statusReady', $coreRef);
+		$this->assertStringContainsString('wired()', $coreRef);
+		$this->assertStringContainsString('getSingleUseToken', $coreRef);
+		$this->assertStringContainsString('allowPath', $coreRef);
+		$this->assertStringContainsString('validateURL', $coreRef);
+		$this->assertStringContainsString('WireTempDir', $coreRef);
+		$this->assertStringContainsString('WireRandom', $coreRef);
+		$this->assertStringContainsString('WireTextTools', $coreRef);
+		$this->assertStringNotContainsString('isHttps(', $coreRef);
+		$this->assertStringNotContainsString('WireRandom::array', $coreRef);
+
+		$fieldtypeRef = (string) file_get_contents($this->skillsDir . '/pw-module-development/references/fieldtype-inputfield.md');
+		$this->assertStringContainsString('$sanitizer->entities(', $fieldtypeRef);
+		$this->assertStringNotContainsString('htmlspecialchars((string) $this->attr(', $fieldtypeRef);
+
+		$securityAudit = (string) file_get_contents($this->skillsDir . '/pw-security-audit/SKILL.md');
+		$this->assertLessThanOrEqual(160, substr_count($securityAudit, "\n") + 1, 'pw-security-audit/SKILL.md should remain compact (<= 160 lines).');
+		$this->assertStringContainsString('$_POST', $securityAudit);
+		$this->assertStringContainsString('$session->CSRF', $securityAudit);
+		$this->assertStringContainsString('getSingleUseToken', $securityAudit);
+		$this->assertStringContainsString('WireUpload', $securityAudit);
+		$this->assertStringContainsString('allowPath', $securityAudit);
+		$this->assertStringContainsString('validateURL', $securityAudit);
+		$this->assertStringContainsString('FILTER_FLAG_NO_PRIV_RANGE', $securityAudit);
+		$this->assertStringContainsString('setEncodeEntities(false)', $securityAudit);
+		$this->assertStringContainsString('$config->httpHosts', $securityAudit);
+		$this->assertStringContainsString('hash_equals', $securityAudit);
+		$this->assertStringContainsString('WireCache', $securityAudit);
+		$this->assertStringContainsString('references/audit-workflow.md', $securityAudit);
+		$this->assertStringContainsString('references/advanced-threat-domains.md', $securityAudit);
+		$this->assertStringContainsString('confirmed', $securityAudit);
+		$this->assertStringContainsString('needs_validation', $securityAudit);
+		$this->assertStringContainsString('rejected', $securityAudit);
+		$this->assertStringContainsString('findRaw', $securityAudit);
+		$this->assertStringContainsString('unserialize', $securityAudit);
+		$this->assertStringContainsString('$modules->get', $securityAudit);
+		$this->assertStringContainsString('$config->demo', $securityAudit);
+
+		$auditWorkflowRef = $this->skillsDir . '/pw-security-audit/references/audit-workflow.md';
+		$this->assertFileExists($auditWorkflowRef);
+		$auditWorkflowContent = (string) file_get_contents($auditWorkflowRef);
+		$this->assertStringContainsString('needs_validation', $auditWorkflowContent);
+		$this->assertStringContainsString('Refutation', $auditWorkflowContent);
+		$this->assertStringContainsString('out_of_scope', $auditWorkflowContent);
+
+		$advancedDomainsRef = $this->skillsDir . '/pw-security-audit/references/advanced-threat-domains.md';
+		$this->assertFileExists($advancedDomainsRef);
+		$advancedDomainsContent = (string) file_get_contents($advancedDomainsRef);
+		$this->assertStringContainsString('TOCTOU', $advancedDomainsContent);
+		$this->assertStringContainsString('JWT', $advancedDomainsContent);
+		$this->assertStringContainsString('WebAuthn', $advancedDomainsContent);
+		$this->assertStringContainsString('MCP', $advancedDomainsContent);
+		$this->assertStringContainsString('Zip-Slip', $advancedDomainsContent);
+
+		$expert = (string) file_get_contents($this->skillsDir . '/pw-expert/SKILL.md');
+		$this->assertStringContainsString('\\ProcessWire\\wire()->fields', $expert);
+		$this->assertStringNotContainsString("\\ProcessWire\\wire('fields')", $expert);
+
+		$urlRouting = (string) file_get_contents($this->skillsDir . '/pw-url-routing/SKILL.md');
+		$this->assertStringContainsString("file_get_contents('php://input', false, null, 0, 65537)", $urlRouting);
+		$this->assertStringNotContainsString("file_get_contents('php://input')", $urlRouting);
+
+		$maintenance = (string) file_get_contents($this->skillsDir . '/pw-maintenance/SKILL.md');
+		$this->assertStringContainsString('$input->url()', $maintenance);
+		$this->assertStringContainsString('$files->fileGetContents(', $maintenance);
+		$this->assertStringContainsString('$session->getFor(', $maintenance);
+		$this->assertStringContainsString('$session->location(', $maintenance);
+		$this->assertStringNotContainsString("\$_SERVER['REQUEST_URI']", $maintenance);
+
+		$pages = (string) file_get_contents($this->skillsDir . '/pw-pages/SKILL.md');
+		$this->assertStringContainsString('$pages->newPage(', $pages);
+		$this->assertStringNotContainsString('new Page()', $pages);
+
+		$migrations = (string) file_get_contents($this->skillsDir . '/pw-migrations/SKILL.md');
+		$this->assertStringContainsString('wire(new Field())', $migrations);
+		$this->assertStringNotContainsString("or `wire('fields')`", $migrations);
+		$this->assertStringNotContainsString('= new Field()', $migrations);
+
+		$writingPlans = (string) file_get_contents($this->skillsDir . '/pw-writing-plans/SKILL.md');
+		$this->assertStringContainsString('wire(new Field())', $writingPlans);
+		$this->assertStringNotContainsString('= new Field()', $writingPlans);
+
+		$adminUi = (string) file_get_contents($this->skillsDir . '/pw-admin-ui/SKILL.md');
+		$this->assertStringContainsString('references/markup-and-css-patterns.md', $adminUi);
+		$this->assertFileExists($this->skillsDir . '/pw-admin-ui/references/markup-and-css-patterns.md');
 	}
 }
