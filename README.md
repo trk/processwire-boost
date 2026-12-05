@@ -7,6 +7,8 @@
 
 # ProcessWire Boost
 
+> **Documentation:** [docs.totoglu.com/processwire-boost/](https://docs.totoglu.com/processwire-boost/)
+
 **AI context bridge for ProcessWire CMS/CMF.**
 
 Boost ensures AI coding agents produce expert-level ProcessWire code by providing structured context: guidelines that encode best practices, task playbooks (skills) that teach specific patterns, a schema map for project awareness, and a JSON-RPC (MCP) server for live system access.
