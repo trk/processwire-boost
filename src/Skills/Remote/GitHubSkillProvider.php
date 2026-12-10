@@ -12,6 +12,7 @@ final class GitHubSkillProvider
 	private const MAX_SKILL_FILES = 100;
 	private const MAX_FILE_BYTES = 524288;
 	private const MAX_TOTAL_BYTES = 5242880;
+	private const MAX_API_BYTES = 10485760;
 
 	private ?string $defaultBranch = null;
 
@@ -89,7 +90,7 @@ final class GitHubSkillProvider
 				return false;
 			}
 
-			if (file_put_contents($localPath, $content) === false) {
+			if (is_link($localPath) || file_put_contents($localPath, $content) === false) {
 				return false;
 			}
 		}
@@ -178,7 +179,7 @@ final class GitHubSkillProvider
 			throw new RuntimeException('Failed to connect to GitHub API');
 		}
 
-		$tree = json_decode($response, true);
+		$tree = json_decode($response, true, 64);
 
 		if (!is_array($tree) || !isset($tree['tree']) || !is_array($tree['tree'])) {
 			$apiMessage = is_array($tree) && isset($tree['message']) ? ': ' . (string) $tree['message'] : '';
@@ -271,7 +272,7 @@ final class GitHubSkillProvider
 
 		$branch = 'main';
 		if ($response !== false) {
-			$data = json_decode($response, true);
+			$data = json_decode($response, true, 64);
 			if (is_array($data) && is_string($data['default_branch'] ?? null) && $data['default_branch'] !== '') {
 				$branch = $data['default_branch'];
 			}
@@ -334,8 +335,13 @@ final class GitHubSkillProvider
 				return false;
 			}
 
-			$body = stream_get_contents($stream);
-			return is_string($body) ? $body : false;
+			$maxBytes = $isApi ? self::MAX_API_BYTES : self::MAX_FILE_BYTES;
+			$body = stream_get_contents($stream, $maxBytes + 1);
+			if (!is_string($body) || strlen($body) > $maxBytes) {
+				return false;
+			}
+
+			return $body;
 		} finally {
 			fclose($stream);
 		}

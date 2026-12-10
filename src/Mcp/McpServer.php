@@ -1020,6 +1020,7 @@ final class McpServer
 					return $this->errorResult('Refusing to modify the built-in guest user via MCP.');
 				}
 				$superRoleId = (int) ($this->requireWire('config')->superUserRolePageID ?? 38);
+				$guestRoleId = (int) ($this->requireWire('config')->guestUserRolePageID ?? 37);
 				$rolesToAdd = [];
 				foreach ($addRoles as $r) {
 					if (!is_string($r) && !is_int($r)) {
@@ -1054,7 +1055,12 @@ final class McpServer
 					if (!($role instanceof \ProcessWire\Role) || !$role->id) {
 						return $this->errorResult("Role not found: '{$roleCandidate}'.");
 					}
-					if ((string) $role->name === 'guest' || (string) $role->name === 'superuser') {
+					if (
+						(string) $role->name === 'guest'
+						|| (string) $role->name === 'superuser'
+						|| (int) $role->id === $guestRoleId
+						|| (int) $role->id === $superRoleId
+					) {
 						return $this->errorResult("Refusing to remove protected system role '{$role->name}' via MCP.");
 					}
 					$rolesToRemove[] = $role;
@@ -1227,7 +1233,7 @@ final class McpServer
 					scandir($dir) ?: [],
 					static fn(string $f): bool => $f !== '.' && $f !== '..' && str_ends_with(strtolower($f), '.sql') && !is_link($dir . $f) && is_file($dir . $f)
 				));
-				usort($files, static fn(string $a, string $b): int => filemtime($dir . $b) <=> filemtime($dir . $a));
+				usort($files, static fn(string $a, string $b): int => (int) @filemtime($dir . $b) <=> (int) @filemtime($dir . $a));
 				return $this->jsonResult($files);
 
 			case 'pw_system_backup_purge':
@@ -1246,8 +1252,9 @@ final class McpServer
 						continue;
 					}
 					$path = $dir . $f;
-					if (!is_link($path) && is_file($path) && filemtime($path) < $threshold) {
-						if (@unlink($path)) {
+					if (!is_link($path) && is_file($path)) {
+						$mtime = @filemtime($path);
+						if ($mtime !== false && $mtime < $threshold && @unlink($path)) {
 							$deleted++;
 						}
 					}
