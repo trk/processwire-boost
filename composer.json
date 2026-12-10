@@ -1,7 +1,6 @@
 {
 	"name": "trk/processwire-boost",
 	"description": "AI context bridge and MCP server for ProcessWire CMS/CMF.",
-	"version": "0.4.1",
 	"type": "library",
 	"keywords": [
 		"processwire",
